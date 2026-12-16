@@ -626,7 +626,7 @@ func testCalculateResourceAllocatableRequest(tCtx ktesting.TContext) {
 			var draPreScoreState *draPreScoreState
 			if tc.enableDRAExtendedResource {
 				var status *fwk.Status
-				draPreScoreState, status = getDRAPreScoredParams(draManager, []config.ResourceSpec{{Name: string(tc.extendedResource)}})
+				draPreScoreState, status = getDRAPreScoredParams(tCtx, draManager, []config.ResourceSpec{{Name: string(tc.extendedResource)}})
 				if status != nil {
 					tCtx.Fatalf("getting DRA pre-scored params failed: %v", status)
 				}

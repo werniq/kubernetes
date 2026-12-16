@@ -18,7 +18,6 @@ package dynamicresources
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -307,25 +306,6 @@ func (c *claimTracker) List() ([]*resourceapi.ResourceClaim, error) {
 	return result, nil
 }
 
-// errClaimTrackerConcurrentModification gets returned if ListAllAllocatedDevices
-// or GatherAllocatedState need to be retried.
-//
-// There is a rare race when a claim is initially in-flight:
-// - allocated is created from cache (claim not there)
-// - someone removes from the in-flight claims and adds to the cache
-// - we start checking in-flight claims (claim not there anymore)
-// => claim ignored
-//
-// A proper fix would be to rewrite the assume cache, allocatedDevices,
-// and the in-flight map so that they are under a single lock. But that's
-// a pretty big change and prevents reusing the assume cache. So instead
-// we check for changes in the set of allocated devices and keep trying
-// until we get an attempt with no concurrent changes.
-//
-// A claim being first in the cache, then only in-flight cannot happen,
-// so we don't need to re-check the in-flight claims.
-var errClaimTrackerConcurrentModification = errors.New("conflicting concurrent modification")
-
 func (c *claimTracker) ListAllAllocatedDevices() (a sets.Set[structured.DeviceID], err error) {
 	c.logger.V(6).Info("Starting ListAllAllocatedDevices")
 	defer func() {
@@ -350,7 +330,7 @@ func (c *claimTracker) ListAllAllocatedDevices() (a sets.Set[structured.DeviceID
 		return allocated, nil
 	}
 
-	return nil, errClaimTrackerConcurrentModification
+	return nil, fwk.ErrClaimTrackerConcurrentModification
 }
 
 // GatherAllocatedState collects and returns the current allocation state of all devices
@@ -370,7 +350,7 @@ func (c *claimTracker) ListAllAllocatedDevices() (a sets.Set[structured.DeviceID
 // - Including in-flight allocations that haven't been persisted yet
 // - Using revision numbers to detect concurrent modifications and retry if needed
 //
-// Returns errClaimTrackerConcurrentModification if the state changed during collection,
+// Returns fwk.ErrClaimTrackerConcurrentModification if the state changed during collection,
 // indicating the caller should retry.
 func (c *claimTracker) GatherAllocatedState() (s *structured.AllocatedState, err error) {
 	c.logger.V(6).Info("Starting GatherAllocatedState")
@@ -400,7 +380,7 @@ func (c *claimTracker) GatherAllocatedState() (s *structured.AllocatedState, err
 
 	if revision1 != revision2 || revision2 != revision3 || revision3 != revision4 {
 		// Already not consistent. Try again.
-		return nil, errClaimTrackerConcurrentModification
+		return nil, fwk.ErrClaimTrackerConcurrentModification
 	}
 
 	allocatedSharedDeviceIDs := sets.New[structured.DeviceID]()
@@ -488,7 +468,7 @@ func (c *claimTracker) GatherAllocatedState() (s *structured.AllocatedState, err
 		return state, nil
 	}
 
-	return nil, errClaimTrackerConcurrentModification
+	return nil, fwk.ErrClaimTrackerConcurrentModification
 }
 
 func (c *claimTracker) allInFlightAllocationsRLocked() iter.Seq2[types.UID, inFlightAllocation] {

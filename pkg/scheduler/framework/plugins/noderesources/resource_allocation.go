@@ -18,8 +18,11 @@ package noderesources
 
 import (
 	"context"
+	"errors"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"strings"
 	"sync"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -305,8 +308,7 @@ func (r *resourceAllocationScorer) isBestEffortPod(podRequests []int64) bool {
 	return true
 }
 
-// getDRAPreScoredParams returns the DRA allocated state and resource slices for DRA extended resource scoring.
-func getDRAPreScoredParams(draManager fwk.SharedDRAManager, resources []config.ResourceSpec) (*draPreScoreState, *fwk.Status) {
+func getDRAPreScoredParams(ctx context.Context, draManager fwk.SharedDRAManager, resources []config.ResourceSpec) (*draPreScoreState, *fwk.Status) {
 	anyBackedByDRA := false
 	for _, resource := range resources {
 		resourceName := v1.ResourceName(resource.Name)
@@ -324,10 +326,35 @@ func getDRAPreScoredParams(draManager fwk.SharedDRAManager, resources []config.R
 		return nil, nil
 	}
 
-	allocatedState, err := draManager.ResourceClaims().GatherAllocatedState()
+	logger := klog.FromContext(ctx)
+	var allocatedState *structured.AllocatedState
+
+	err := wait.PollUntilContextTimeout(
+		ctx,
+		time.Microsecond, 5*time.Second,
+		true, /* immediate */
+		func(context.Context) (bool, error) {
+			var err error
+			allocatedState, err = draManager.ResourceClaims().GatherAllocatedState()
+			if err != nil {
+				if errors.Is(err, fwk.ErrClaimTrackerConcurrentModification) {
+					logger.V(6).Info("Conflicting modification during GatherAllocatedState, trying again")
+					return false, nil
+				}
+				return false, err
+			}
+
+			if allocatedState == nil {
+				return false, errors.New("nil allocated state")
+			}
+
+			return true, nil
+		},
+	)
 	if err != nil {
 		return nil, fwk.AsStatus(err)
 	}
+
 	resourceSlices, err := draManager.ResourceSlices().ListWithDeviceTaintRules()
 	if err != nil {
 		return nil, fwk.AsStatus(err)

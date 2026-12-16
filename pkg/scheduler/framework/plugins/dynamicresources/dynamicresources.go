@@ -871,7 +871,7 @@ func (pl *DynamicResources) PreFilter(ctx context.Context, state fwk.CycleState,
 			if pl.fts.EnableDRAConsumableCapacity {
 				allocatedState, err = pl.draManager.ResourceClaims().GatherAllocatedState()
 				if err != nil {
-					if errors.Is(err, errClaimTrackerConcurrentModification) {
+					if errors.Is(err, fwk.ErrClaimTrackerConcurrentModification) {
 						logger.V(6).Info("Conflicting modification during GatherAllocatedState, trying again")
 						return false, nil
 					}
@@ -885,7 +885,7 @@ func (pl *DynamicResources) PreFilter(ctx context.Context, state fwk.CycleState,
 			} else {
 				allocatedDevices, err := pl.draManager.ResourceClaims().ListAllAllocatedDevices()
 				if err != nil {
-					if errors.Is(err, errClaimTrackerConcurrentModification) {
+					if errors.Is(err, fwk.ErrClaimTrackerConcurrentModification) {
 						logger.V(6).Info("Conflicting modification during ListAllAllocatedDevices, trying again")
 						return false, nil
 					}
